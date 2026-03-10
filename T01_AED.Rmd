@@ -1,0 +1,394 @@
+---
+title: "Análisis Estadístico de Datos — Taller 1"
+author: "Profesor: Nicolás López"
+output:
+  rmdformats::downcute
+---
+
+# Dependencias
+
+Para la ejecución de este cuaderno, instale con anterioridad los siguientes paquetes desde la consola de R o usando el menú **Tools > Install Packages** en RStudio:
+
+```r
+install.packages("rmdformats")
+install.packages("tidyverse")
+install.packages("ggplot2")
+install.packages("ggExtra")
+install.packages("psych")
+install.packages("MVN")
+install.packages("dplyr")
+```
+
+# Librerías sugeridas (funcionales en R 4.2.1)
+
+Recuerde, `install.packages()` instala el paquete, pero para que este funcione usted debe invocarlo con `library()`. Además, un paquete que no ha sido instalado, no puede ser invocado.
+
+```{r message=FALSE, warning=FALSE}
+library(tidyverse)
+library(ggplot2)
+library(ggExtra)
+library(psych)
+library(MVN)
+library(dplyr)
+```
+
+# Instrucciones
+
+- La calificación se dará sobre 100 puntos y el trabajo se desarrolla en grupos preestablecidos en el archivo excel.
+- Se motiva a los estudiantes a desarrollar el cuaderno en R Markdown; debe entregarse el archivo PDF.
+- **Recuerde indicar y cargar los paquetes necesarios para la elaboración del taller.**
+- Múltiples ayudas se encuentran a lo largo de los ejercicios. Estas dan indicios para la solución, pero no necesariamente deben ser usadas; puede haber diferentes formas de dar solución a cada pregunta.
+
+# Calificación
+
+La importancia de cada pregunta para la nota final se presenta mediante la letra $w$. La nota final del taller está dada por:
+
+$$\sum_{i=1}^{k} w_i = 100$$
+
+donde $k$ representa el número de preguntas. Sean concisos al justificar los puntos e incluir solamente aquellos gráficos y tablas necesarios para la discusión.
+
+# Datos del taller
+
+Para el desarrollo del siguiente taller considere la base de datos **ORI.csv** que contiene información de variables meteorológicas medidas en diferentes lugares de Colombia. Cada observación corresponde a la medición en un momento del día determinado en un municipio de una región dada. Las variables disponibles son, entre otras:
+
+- Temperatura (°C)
+- Velocidad del viento (mph)
+- Dirección del viento
+- Presión
+- Punto de Rocío
+- Cobertura total nubosa
+- Humedad
+
+Los datos provienen del [IDEAM](http://www.pronosticosyalertas.gov.co/datos-abiertos-ideam).
+
+---
+
+# Parte 1. Fundamentos estadísticos
+
+## Pregunta 1. $w_1=7$
+
+Importe la base de datos a R y determine el número de UE y de variables en la base de datos. ¿Cuántas filas y cuántas columnas tiene la tabla? ¿Cuántos registros fueron medidos o recolectados a medio día (hora = 12:00)?
+
+```{r}
+ORI <- read.csv('ORI.csv', na = '.', sep = ";")
+
+# Limpiar nombre de columna con espacio al final
+names(ORI) <- trimws(names(ORI))
+
+# Número de filas (unidades estadísticas)
+nrow(ORI)
+
+# Número de columnas (variables)
+ncol(ORI)
+
+# Registros recolectados a medio día
+datos_noon <- ORI %>% filter(Hora == "12:00")
+nrow(datos_noon)
+```
+
+**Interpretación:** La base de datos ORI cuenta con **`r nrow(ORI)` filas** (unidades estadísticas) y **`r ncol(ORI)` variables**. De estas, **`r nrow(datos_noon)` observaciones** corresponden a mediciones realizadas a medio día (12:00), las cuales se usarán en los puntos siguientes.
+
+---
+
+## Pregunta 2. $w_2=7$
+
+Para los registros recolectados a medio día ¿cuál es el pronóstico climático más frecuente? ¿cuál es el menos frecuente?
+
+```{r}
+# Tabla de frecuencias del pronóstico climático a mediodía
+tabla_pronostico <- datos_noon %>%
+  count(Pronostico, sort = TRUE) %>%
+  rename(Frecuencia = n)
+
+tabla_pronostico
+```
+
+**Interpretación:** El pronóstico climático **más frecuente** a medio día es *"`r tabla_pronostico$Pronostico[1]`"* con `r tabla_pronostico$Frecuencia[1]` registros, lo que representa la condición predominante en la región Orinoquía en el período estudiado. El pronóstico **menos frecuente** es *"`r tabla_pronostico$Pronostico[nrow(tabla_pronostico)]`"* con `r tabla_pronostico$Frecuencia[nrow(tabla_pronostico)]` registro(s), siendo la condición más inusual durante los días de medición.
+
+---
+
+## Pregunta 3. $w_3=7$
+
+Clasifique las variables 1) Pronóstico, 2) Municipio, 3) Temperatura y 4) Velocidad del viento según su escala y clase, teniendo en cuenta que:
+
+- **Pronóstico:** Pronóstico del clima.
+- **Municipio:** Municipio de medición.
+- **Temperatura:** Temperatura medida en grados centígrados.
+- **Velocidad del viento:** Velocidad del viento medida en mph.
+
+```{r}
+# Pronóstico    → Escala: Nominal  | Clase: Cualitativa (categorías sin orden intrínseco)
+# Municipio     → Escala: Nominal  | Clase: Cualitativa (nombre de lugar, sin orden)
+# Temperatura   → Escala: Intervalo| Clase: Cuantitativa continua (0°C no indica ausencia)
+# Vel. del Viento→ Escala: Razón   | Clase: Cuantitativa continua (0 mph = ausencia de viento)
+```
+
+**Interpretación:**
+
+| Variable            | Escala     | Clase                    | Justificación                                                                 |
+|---------------------|------------|--------------------------|-------------------------------------------------------------------------------|
+| Pronóstico          | Nominal    | Cualitativa              | Categorías de clima sin orden natural entre ellas.                            |
+| Municipio           | Nominal    | Cualitativa              | Nombres de lugares, no tienen jerarquía ni orden.                             |
+| Temperatura         | Intervalo  | Cuantitativa continua    | El 0°C es arbitrario (no indica ausencia de temperatura); las diferencias son significativas. |
+| Velocidad del viento| Razón      | Cuantitativa continua    | El 0 mph indica ausencia total de viento; tiene cero absoluto.                |
+
+---
+
+## Pregunta 4. $w_4=7$
+
+Para los registros recolectados a medio día, describa *de manera gráfica* la temperatura y la velocidad del viento univariadamente a partir de un diagrama de caja. ¿Qué características observa los datos en términos de centro, localización y dispersión?
+
+```{r fig.height=4, fig.width=8}
+par(mfrow = c(1, 2))
+
+bp_temp   <- boxplot(datos_noon$Temperatura,
+                     main  = "Temperatura (mediodía)",
+                     ylab  = "°C",
+                     col   = "#4E9AF1",
+                     border= "#2C5F8A")
+
+bp_viento <- boxplot(datos_noon$Velocidad_del_Viento,
+                     main  = "Velocidad del Viento (mediodía)",
+                     ylab  = "mph",
+                     col   = "#F4A261",
+                     border= "#C45E1A")
+
+par(mfrow = c(1, 1))
+```
+
+**Interpretación:**
+
+- **Temperatura:** La mediana se sitúa aproximadamente en los 30°C. La dispersión (RIC) es moderada, con una distribución relativamente simétrica aunque con algunos valores atípicos en el extremo inferior. Esto indica que las temperaturas a mediodía en la región Orinoquía son consistentemente cálidas.
+- **Velocidad del viento:** La mediana es baja (~1.5 mph), con una distribución marcadamente asimétrica hacia la derecha (cola hacia valores altos). La mayoría de las mediciones corresponden a vientos débiles, pero existen valores atípicos con vientos considerablemente más fuertes.
+
+---
+
+## Pregunta 5. $w_5=7$
+
+Para los registros recolectados a medio día, describa *de manera numérica* mediante la función `summary()` la temperatura y la velocidad del viento univariadamente. ¿Concuerda su descripción con los gráficos de boxplot previamente presentados?
+
+```{r}
+cat("=== Temperatura (°C) ===\n")
+summary(datos_noon$Temperatura)
+
+cat("\n=== Velocidad del Viento (mph) ===\n")
+summary(datos_noon$Velocidad_del_Viento)
+```
+
+**Interpretación:** Los resultados numéricos **concuerdan** con los gráficos de boxplot:
+
+- **Temperatura:** La mediana (`r round(median(datos_noon$Temperatura, na.rm=TRUE), 2)`°C) y la media (`r round(mean(datos_noon$Temperatura, na.rm=TRUE), 2)`°C) son muy cercanas, confirmando la distribución aproximadamente simétrica observada. El rango intercuartílico (Q3 − Q1) refleja una dispersión moderada.
+- **Velocidad del viento:** La diferencia entre la media (`r round(mean(datos_noon$Velocidad_del_Viento, na.rm=TRUE), 2)` mph) y la mediana (`r round(median(datos_noon$Velocidad_del_Viento, na.rm=TRUE), 2)` mph) confirma la asimetría positiva identificada en el boxplot, producto de los valores atípicos elevados que jalan la media hacia arriba.
+
+---
+
+## Pregunta 6. $w_6=10$
+
+Para los registros recolectados a medio día, determine si existen o no observaciones atípicas univariadas para las variables **Presión** y **Punto de Rocío** usando el diagrama de caja de Tukey. ¿Cuál variable presenta mayor número de atipicidades?
+
+**Ayuda:** Desde R, aplicar `$out` a la función `boxplot()` como sigue: `boxplot(variable, plot=FALSE)$out`, permite determinar las observaciones atípicas mediante el criterio del diagrama de caja de Tukey.
+
+```{r fig.height=4, fig.width=8}
+par(mfrow = c(1, 2))
+
+bp_presion <- boxplot(datos_noon$Presion,
+                      main  = "Presión (mediodía)",
+                      ylab  = "hPa",
+                      col   = "#A8DADC",
+                      border= "#457B9D")
+
+bp_rocio   <- boxplot(datos_noon$Punto_de_Rocio,
+                      main  = "Punto de Rocío (mediodía)",
+                      ylab  = "°C",
+                      col   = "#C3B1E1",
+                      border= "#6A3D9A")
+
+par(mfrow = c(1, 1))
+```
+
+```{r}
+# Valores atípicos - Presión
+atipicos_presion <- boxplot(datos_noon$Presion, plot = FALSE)$out
+cat("Número de atípicos en Presión:", length(atipicos_presion), "\n")
+cat("Valores:", atipicos_presion, "\n")
+
+# Valores atípicos - Punto de Rocío
+atipicos_rocio <- boxplot(datos_noon$Punto_de_Rocio, plot = FALSE)$out
+cat("\nNúmero de atípicos en Punto de Rocío:", length(atipicos_rocio), "\n")
+cat("Valores:", atipicos_rocio, "\n")
+```
+
+**Interpretación:** Según el criterio de Tukey (valores fuera de $[Q1 - 1.5 \cdot RIC, \; Q3 + 1.5 \cdot RIC]$):
+
+- **Presión** presenta **`r length(atipicos_presion)`** observaciones atípicas.
+- **Punto de Rocío** presenta **`r length(atipicos_rocio)`** observaciones atípicas.
+
+La variable con mayor número de atipicidades es **`r ifelse(length(atipicos_presion) >= length(atipicos_rocio), "Presión", "Punto de Rocío")`**. Estos valores extremos pueden corresponder a municipios con condiciones geográficas particulares (mayor altitud o ubicaciones con microclimas propios dentro de la Orinoquía).
+
+---
+
+## Pregunta 7. $w_7=10$
+
+Para los registros recolectados a medio día, describa *de manera gráfica* la asociación entre la temperatura y velocidad del viento a partir de un diagrama de dispersión entre las variables. Añada el histograma marginal de cada variable. ¿Parecen correlacionarse las dos variables?
+
+```{r fig.height=5, fig.width=6, message=FALSE, warning=FALSE}
+g_base <- ggplot(datos_noon, aes(x = Temperatura, y = Velocidad_del_Viento)) +
+  geom_point(color = "#4E9AF1", alpha = 0.7, size = 2) +
+  labs(title = "Temperatura vs. Velocidad del Viento (mediodía)",
+       x = "Temperatura (°C)",
+       y = "Velocidad del Viento (mph)") +
+  theme_minimal()
+
+g_plot <- ggMarginal(g_base, type = "histogram", fill = "#4E9AF1", color = "white")
+g_plot
+```
+
+**Interpretación:** El diagrama de dispersión **no revela una asociación lineal clara** entre la temperatura y la velocidad del viento a mediodía. Los puntos se distribuyen de forma dispersa sin seguir un patrón definido. Los histogramas marginales confirman que la temperatura presenta una distribución aproximadamente simétrica, mientras que la velocidad del viento es marcadamente asimétrica hacia la derecha. Esto sugiere que ambas variables actúan de forma relativamente independiente entre sí.
+
+---
+
+## Pregunta 8. $w_8=10$
+
+Para los registros recolectados a medio día, describa *de manera numérica* la asociación entre temperatura y velocidad del viento a partir de la covarianza y el coeficiente de correlación de Pearson. ¿Parecen correlacionarse las dos variables? ¿En qué unidades se encuentran cada una de las dos medidas anteriormente mencionadas?
+
+```{r}
+# Remover NA para el cálculo
+datos_cov <- datos_noon %>%
+  select(Temperatura, Velocidad_del_Viento) %>%
+  drop_na()
+
+# Covarianza
+cov_tv <- cov(datos_cov$Temperatura, datos_cov$Velocidad_del_Viento)
+cat("Covarianza (Temperatura, Velocidad del Viento):", round(cov_tv, 4), "\n")
+
+# Correlación de Pearson
+cor_tv <- cor(datos_cov$Temperatura, datos_cov$Velocidad_del_Viento, method = "pearson")
+cat("Correlación de Pearson:", round(cor_tv, 4), "\n")
+```
+
+**Interpretación:**
+
+- **Covarianza** (`r round(cov_tv, 4)`): Está expresada en unidades de **°C × mph**. Su valor cercano a cero indica una relación lineal muy débil entre las variables. Al ser una medida dependiente de las unidades, es difícil de interpretar directamente.
+- **Correlación de Pearson** (`r round(cor_tv, 4)`): Es **adimensional** (sin unidades), estandarizada en el rango $[-1, 1]$. Un valor de `r round(cor_tv, 4)` confirma que **no existe una correlación lineal relevante** entre la temperatura y la velocidad del viento a mediodía en la Orinoquía. La correlación es prácticamente nula, consistente con lo observado en el diagrama de dispersión del punto anterior.
+
+---
+
+## Pregunta 9. $w_9=5$
+
+Para los registros recolectados a medio día, responda. Son estos datos ¿univariados, bivariados o multivariados?
+
+```{r}
+# Número de variables en datos_noon
+ncol(datos_noon)
+
+# Variables disponibles
+names(datos_noon)
+```
+
+**Interpretación:** Los datos son **multivariados**. Cada unidad estadística (municipio-fecha-hora) tiene registradas **`r ncol(datos_noon)` variables simultáneas** (temperatura, velocidad del viento, presión, punto de rocío, humedad, cobertura nubosa, entre otras). Si bien en los puntos anteriores se realizaron análisis univariados (una variable a la vez) y bivariados (dos variables), la naturaleza del conjunto de datos es multivariada, pues cada observación lleva información de múltiples características al mismo tiempo.
+
+---
+
+# Parte 2. Estimación de la densidad
+
+## Pregunta 10. $w_{10}=10$
+
+Para los registros recolectados a medio día, elabore la estimación histograma de la densidad y la estimación kernel de la densidad para la variable **Temperatura**. ¿Podría afirmar que los datos provienen de una distribución normal?
+
+```{r fig.height=4, fig.width=6, message=FALSE, warning=FALSE}
+media_temp <- mean(datos_noon$Temperatura, na.rm = TRUE)
+sd_temp    <- sd(datos_noon$Temperatura,   na.rm = TRUE)
+
+ggplot(datos_noon, aes(x = Temperatura)) +
+  geom_histogram(aes(y = after_stat(density)),
+                 bins   = 15,
+                 fill   = "#4E9AF1",
+                 color  = "white",
+                 alpha  = 0.7) +
+  geom_density(color = "#1A3A5C", linewidth = 1) +
+  stat_function(fun  = dnorm,
+                args = list(mean = media_temp, sd = sd_temp),
+                color= "red", linetype = "dashed", linewidth = 1) +
+  labs(title    = "Densidad de Temperatura a mediodía",
+       subtitle = "Histograma + KDE (azul) vs. Normal teórica (rojo punteado)",
+       x = "Temperatura (°C)",
+       y = "Densidad") +
+  theme_minimal()
+```
+
+**Interpretación:** La estimación kernel (KDE, línea azul sólida) muestra que la distribución de la temperatura a mediodía presenta una forma **aproximadamente simétrica y unimodal**, centrada alrededor de los `r round(media_temp, 1)`°C. La curva normal teórica (línea roja punteada) se ajusta razonablemente bien al centro de la distribución, aunque los extremos muestran ligeras desviaciones. Con base en este análisis visual, **no se puede rechazar categóricamente la normalidad**, aunque sería necesario complementar con pruebas formales (e.g., Shapiro-Wilk) para confirmarlo.
+
+---
+
+## Pregunta 11. $w_{11}=10$
+
+Para los registros recolectados a medio día, elabore la estimación histograma de la densidad y la estimación kernel de la densidad para la variable **Presión**. ¿Es la distribución estimada simétrica? Explique.
+
+```{r fig.height=4, fig.width=6, message=FALSE, warning=FALSE}
+media_pres <- mean(datos_noon$Presion, na.rm = TRUE)
+sd_pres    <- sd(datos_noon$Presion,   na.rm = TRUE)
+
+ggplot(datos_noon, aes(x = Presion)) +
+  geom_histogram(aes(y = after_stat(density)),
+                 bins   = 15,
+                 fill   = "#A8DADC",
+                 color  = "white",
+                 alpha  = 0.7) +
+  geom_density(color = "#457B9D", linewidth = 1) +
+  stat_function(fun  = dnorm,
+                args = list(mean = media_pres, sd = sd_pres),
+                color= "red", linetype = "dashed", linewidth = 1) +
+  labs(title    = "Densidad de Presión a mediodía",
+       subtitle = "Histograma + KDE (azul) vs. Normal teórica (rojo punteado)",
+       x = "Presión (hPa)",
+       y = "Densidad") +
+  theme_minimal()
+```
+
+```{r}
+# Asimetría (skewness) de la Presión
+skewness_pres <- skew(datos_noon$Presion, na.rm = TRUE)
+cat("Coeficiente de asimetría (skewness) - Presión:", round(skewness_pres, 4), "\n")
+```
+
+**Interpretación:** La distribución de la Presión a mediodía presenta una forma **asimétrica**. La KDE (línea azul) muestra una cola hacia la derecha (asimetría positiva), confirmada por un coeficiente de asimetría de `r round(skewness_pres, 4)`. Esto significa que la mayoría de los municipios registran presiones similares y relativamente bajas para la región, pero algunos municipios (posiblemente a menor altitud o con condiciones atmosféricas particulares) presentan presiones notablemente más altas, generando esa cola. La distribución **no es simétrica**.
+
+---
+
+## Pregunta 12. $w_{12}=10$
+
+Para los registros recolectados a medio día, elabore la estimación kernel de la densidad para la variable *Velocidad del viento*. Sobreponga en su gráfico la función de densidad normal con la media y desviación estándar observada en sus datos. ¿Se aproxima el modelo normal estimado a la estimación de la densidad encontrada?
+
+**Ayuda:** Desde R, sumar `geom_density(data=datos_noon, aes(Velocidad_del_Viento))` a un ggplot preexistente añade la KDE de la variable de interés sobre el gráfico anterior.
+
+```{r fig.height=4, fig.width=6, message=FALSE, warning=FALSE}
+media_viento <- mean(datos_noon$Velocidad_del_Viento, na.rm = TRUE)
+sd_viento    <- sd(datos_noon$Velocidad_del_Viento,   na.rm = TRUE)
+
+ggplot(datos_noon, aes(x = Velocidad_del_Viento)) +
+  geom_histogram(aes(y = after_stat(density)),
+                 bins  = 15,
+                 fill  = "#F4A261",
+                 color = "white",
+                 alpha = 0.6) +
+  geom_density(data = datos_noon, aes(Velocidad_del_Viento),
+               color = "#C45E1A", linewidth = 1) +
+  stat_function(fun  = dnorm,
+                args = list(mean = media_viento, sd = sd_viento),
+                color= "red", linetype = "dashed", linewidth = 1) +
+  labs(title    = "Densidad de Velocidad del Viento a mediodía",
+       subtitle = "KDE (naranja) vs. Normal teórica (rojo punteado)",
+       x = "Velocidad del Viento (mph)",
+       y = "Densidad") +
+  theme_minimal()
+```
+
+```{r}
+# Estadísticos descriptivos de Velocidad del Viento
+cat("Media:", round(media_viento, 3), "mph\n")
+cat("Desviación estándar:", round(sd_viento, 3), "mph\n")
+skewness_viento <- skew(datos_noon$Velocidad_del_Viento, na.rm = TRUE)
+cat("Coeficiente de asimetría:", round(skewness_viento, 4), "\n")
+```
+
+**Interpretación:** El modelo normal **no se aproxima adecuadamente** a la distribución real de la velocidad del viento. La KDE (línea naranja) muestra una distribución claramente **asimétrica positiva** (cola larga hacia la derecha), con la mayor concentración de datos en valores bajos (~1 mph). En contraste, la curva normal teórica (roja punteada) es simétrica y sobreestima la densidad en el centro mientras subestima la cola derecha. El coeficiente de asimetría de `r round(skewness_viento, 4)` confirma esta asimetría. Una distribución como la **Log-Normal** o **Gamma** resultaría un modelo más apropiado para describir la velocidad del viento en esta región.
